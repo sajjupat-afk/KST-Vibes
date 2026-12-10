@@ -9,6 +9,8 @@ const STORAGE = {
 	sheetSyncSecret: 'bal-sabha.sheet-sync-secret.v1'
 };
 const GROUPS = ['Bal 0', 'Bal 1', 'Bal 2A', 'Bal 2B', 'Bal 3'];
+const DEFAULT_SHEET_SYNC_URL = 'https://script.google.com/macros/s/AKfycbzqBvPrmy_R8XOkOuBba5jrFgoQJL7vnpBnfkDFUm0QZbTuFXFpMD0Qxfk8F6T53E5N/exec';
+function sheetSyncUrl() { return localStorage.getItem(STORAGE.sheetSyncUrl)?.trim() || DEFAULT_SHEET_SYNC_URL; }
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 let state = { members: [], attendance: {}, reports: {}, selectedGroup: 'All', attendanceGroup: GROUPS[0], authMode: 'login', statuses: {}, pendingRemoveId: '', pendingEditId: '' };
@@ -193,7 +195,7 @@ function displayApp(username) {
 	maybeCreateReports();
 }
 async function syncRosterMutation(action, member, previousGroup = '') {
-	const url = localStorage.getItem(STORAGE.sheetSyncUrl)?.trim();
+	const url = sheetSyncUrl();
 	if (!url) return false;
 	const secret = localStorage.getItem(STORAGE.sheetSyncSecret)?.trim() || '';
 	try {
@@ -212,7 +214,7 @@ async function syncRosterMutation(action, member, previousGroup = '') {
 }
 
 async function syncRosterFromSheets() {
-	const url = localStorage.getItem(STORAGE.sheetSyncUrl)?.trim();
+	const url = sheetSyncUrl();
 	if (!url) return false;
 	const secret = localStorage.getItem(STORAGE.sheetSyncSecret)?.trim() || '';
 	try {
@@ -412,7 +414,7 @@ function renderAttendance() {
 	}));
 }
 async function syncToGoogleSheets(date) {
-	const url = localStorage.getItem(STORAGE.sheetSyncUrl)?.trim();
+	const url = sheetSyncUrl();
 	if (!url) return;
 	const secret = localStorage.getItem(STORAGE.sheetSyncSecret)?.trim() || '';
 	const entries = state.members.map(member => ({
@@ -659,7 +661,7 @@ function bindEvents() {
 	$('#attendance-search').addEventListener('input', renderAttendance);
 	$('#save-attendance').addEventListener('click', saveAttendance);
 	$('#sheet-sync-settings').addEventListener('click', () => {
-		$('#sheet-sync-url').value = localStorage.getItem(STORAGE.sheetSyncUrl) || '';
+		$('#sheet-sync-url').value = sheetSyncUrl();
 		$('#sheet-sync-secret').value = localStorage.getItem(STORAGE.sheetSyncSecret) || '';
 		$('#sheet-sync-dialog').showModal();
 	});
@@ -705,7 +707,7 @@ document.addEventListener('visibilitychange', () => {
 ensureRosterSeed().finally(() => {
 	if (sessionStorage.getItem(STORAGE.session)) displayApp(sessionStorage.getItem(STORAGE.session));
 	else displayLogin();
-	if (localStorage.getItem(STORAGE.sheetSyncUrl)?.trim()) {
+	if (sheetSyncUrl()) {
 		setInterval(() => { syncRosterFromSheets().then(changed => { if (changed && sessionStorage.getItem(STORAGE.session)) displayApp(sessionStorage.getItem(STORAGE.session)); }); }, 60000);
 	}
 });
