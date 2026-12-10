@@ -3,8 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#f2f1e9">
+    <meta name="theme-color" content="#bfe4f3">
     <title>Bal Sabha Tracker</title>
+    <link rel="icon" href="icons/app-icon.svg" type="image/svg+xml">
+    <link rel="manifest" href="manifest.webmanifest">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&display=swap" rel="stylesheet">
@@ -106,7 +108,7 @@
                 <div class="page-heading"><div><p class="eyebrow">FIVE SABHAS</p><h1>Roster</h1></div><div class="heading-actions"><button id="import-sheet-button" class="button button-outline" type="button">Import sheet tabs <span aria-hidden="true">↥</span></button><button id="import-roster-button" class="button button-outline" type="button">Import roster CSV <span aria-hidden="true">↥</span></button><button id="add-balak-button" class="button button-dark" type="button">Add balak <span aria-hidden="true">＋</span></button></div></div>
                 <input id="roster-file" type="file" accept=".csv,text/csv" hidden>
                 <div id="import-message" class="import-message" role="status"></div>
-                <div class="roster-tools"><div id="sabha-tabs" class="sabha-tabs" role="tablist" aria-label="Filter by Bal Sabha"></div><label class="search-field"><span aria-hidden="true">⌕</span><input id="roster-search" type="search" placeholder="Search names" aria-label="Search balaks"></label></div>
+                <div class="roster-tools"><div id="sabha-tabs" class="sabha-tabs" role="tablist" aria-label="Filter by Bal Sabha"></div><label class="search-field"><span aria-hidden="true">⌕</span><input id="roster-search" type="search" placeholder="Search names or BKMS ID" aria-label="Search roster names or BKMS IDs"></label></div>
                 <div id="roster-content" class="roster-content"></div>
                 <div class="roster-footnote"><span>2026</span> Percentages are imported from the roster. 2027 percentages calculate from saved Sunday attendance.</div>
             </section>
@@ -140,6 +142,7 @@
         <form id="add-balak-form" method="dialog">
             <div class="modal-heading"><div><p class="eyebrow">ROSTER</p><h2>Add a balak</h2></div><button class="icon-button close-dialog" type="button" aria-label="Close">×</button></div>
             <label for="new-name">Full name</label><input id="new-name" required maxlength="100" placeholder="Full name">
+            <label for="new-bkms-id">BKMS ID</label><input id="new-bkms-id" inputmode="numeric" maxlength="32" placeholder="Optional ID">
             <div class="form-row"><div><label for="new-group">Bal Sabha</label><select id="new-group"></select></div><div><label for="new-grade">Grade</label><input id="new-grade" placeholder="e.g. 3"></div></div>
             <label for="new-percentage">2026 attendance percentage</label><input id="new-percentage" type="number" min="0" max="200" step="0.01" placeholder="Optional">
             <button class="button button-dark modal-submit" type="submit">Add to roster <span aria-hidden="true">↗</span></button>

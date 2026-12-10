@@ -6,6 +6,12 @@ A browser-only prototype for organizing Bal Sabha rosters, taking Sunday attenda
 
 From this directory, run `python3 -m http.server 8000` and open `http://localhost:8000`.
 
+## Publish as a website or installable app
+
+This repository is configured to publish through GitHub Pages. In repository settings, choose **Pages → Build and deployment → GitHub Actions**. Then commit and push to `main`; the workflow in `.github/workflows/deploy-pages.yml` publishes the site at `https://sajjupat-afk.github.io/KST-Vibes/`. The included manifest and service worker let visitors install it from a supported mobile browser; HTTPS is required in production. The service worker caches the app shell for offline launch. Netlify is also supported through the included `netlify.toml`.
+
+The current login and attendance storage are still browser-local. Publishing these files does not create shared accounts, shared data, or automatic Google Sheets updates. Those require a configured backend with authentication, a database, access controls, and an authorized Sheets integration. Because this roster contains minors' names and attendance, do not treat browser-local login as production security.
+
 Create an account with a username and password. To show `Welcome, Sahaj`, sign in with the username `Sahaj`. Accounts and records are stored in the current browser only; they are not shared across devices or users.
 
 ## Import a roster

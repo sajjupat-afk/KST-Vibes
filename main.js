@@ -98,6 +98,7 @@ function parseCsv(text) {
 	const headers = rows[0].map(value => value.toLowerCase().replace(/[^a-z0-9%]/g, ''));
 	const findColumn = candidates => headers.findIndex(header => candidates.includes(header));
 	const nameColumn = findColumn(['fullname', 'balakname', 'name', 'balak']);
+	const idColumn = findColumn(['bkmsid', 'bkmsidnumber', 'bkms']);
 	const groupColumn = findColumn(['balsabha', 'sabha', 'group', 'currentbalsabha']);
 	const gradeColumn = findColumn(['grade', 'class', 'schoolgrade']);
 	const percentageColumn = findColumn(['2026%', '2026percent', '2026percentage', '2026percentages', 'attendance2026', 'attendance2026%', 'percentage2026', '2026attendance', 'percentage', 'percent', 'attendancepercentage']);
@@ -108,10 +109,10 @@ function parseCsv(text) {
 	return rows.slice(1).map(row => ({
 		id: newId(),
 		name: capitalizeName(row[nameColumn] ?? ''),
+		externalId: idColumn < 0 ? '' : row[idColumn]?.trim() ?? '',
 		sourceGroup: canonicalGroup(row[groupColumn]),
 		group: canonicalGroup(row[groupColumn]),
 		grade: row[gradeColumn]?.trim() ?? '',
-		externalId: '',
 		allTimePercent: allTimeColumn < 0 ? null : percentValue(row[allTimeColumn]),
 		percent2026: percentageColumn < 0 ? null : percentValue(row[percentageColumn]),
 		importedAt: new Date().toISOString()
@@ -264,12 +265,12 @@ function renderSabhaTabs() {
 }
 function renderRoster() {
 	const term = $('#roster-search').value.trim().toLowerCase();
-	const members = state.members.filter(member => (state.selectedGroup === 'All' || member.group === state.selectedGroup) && member.name.toLowerCase().includes(term)).sort((a, b) => a.name.localeCompare(b.name));
+	const members = state.members.filter(member => (state.selectedGroup === 'All' || member.group === state.selectedGroup) && (member.name.toLowerCase().includes(term) || String(member.externalId ?? '').toLowerCase().includes(term))).sort((a, b) => a.name.localeCompare(b.name));
 	if (!members.length) {
 		$('#roster-content').innerHTML = `<div class="empty-state"><strong>${state.members.length ? 'No balaks in this view.' : 'Your five lists start here.'}</strong>${state.members.length ? 'Try another Bal Sabha or search.' : 'Import a CSV roster or add a balak to begin.'}</div>`;
 		return;
 	}
-	$('#roster-content').innerHTML = `<table class="roster-table"><thead><tr><th>Full name</th><th>Bal Sabha</th><th>Grade</th><th>All-time</th><th>2026</th><th>2027</th></tr></thead><tbody>${members.map(member => `<tr><td>${escapeHtml(member.name)}</td><td>${escapeHtml(member.group)}</td><td>${escapeHtml(member.grade || '—')}</td><td class="percent-cell">${formatPercent(member.allTimePercent)}</td><td class="percent-cell">${formatPercent(member.percent2026)}</td><td class="percent-cell">${formatPercent(memberAnnualRate(member, 2027))}</td></tr>`).join('')}</tbody></table>`;
+	$('#roster-content').innerHTML = `<table class="roster-table"><thead><tr><th>Full name</th><th>BKMS ID</th><th>Bal Sabha</th><th>Grade</th><th>All-time</th><th>2026</th><th>2027</th></tr></thead><tbody>${members.map(member => `<tr><td>${escapeHtml(member.name)}</td><td class="bkms-id-cell">${escapeHtml(member.externalId || '—')}</td><td>${escapeHtml(member.group)}</td><td>${escapeHtml(member.grade || '—')}</td><td class="percent-cell">${formatPercent(member.allTimePercent)}</td><td class="percent-cell">${formatPercent(member.percent2026)}</td><td class="percent-cell">${formatPercent(memberAnnualRate(member, 2027))}</td></tr>`).join('')}</tbody></table>`;
 }
 function sortedGroupsForAttendance() {
 	const term = $('#attendance-search').value.trim().toLowerCase();
@@ -442,7 +443,7 @@ function addMember(event) {
 	event.preventDefault();
 	const member = {
 		id: newId(), name: capitalizeName($('#new-name').value), group: $('#new-group').value, sourceGroup: $('#new-group').value,
-		grade: $('#new-grade').value.trim(), percent2026: percentValue($('#new-percentage').value)
+		grade: $('#new-grade').value.trim(), externalId: $('#new-bkms-id').value.trim(), percent2026: percentValue($('#new-percentage').value)
 	};
 	state.members.push(member);
 	write(STORAGE.members, state.members);
@@ -494,3 +495,9 @@ function bindEvents() {
 bindEvents();
 if (sessionStorage.getItem(STORAGE.session)) displayApp(sessionStorage.getItem(STORAGE.session));
 else displayLogin();
+
+if ('serviceWorker' in navigator) {
+	window.addEventListener('load', () => {
+		navigator.serviceWorker.register('./service-worker.js').catch(error => console.error('Service worker registration failed:', error));
+	});
+}

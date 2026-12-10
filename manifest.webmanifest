@@ -1,0 +1,18 @@
+{
+  "name": "Bal Sabha Tracker",
+  "short_name": "Bal Sabha",
+  "description": "Sunday attendance and roster tracking for Bal Sabha.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#bfe4f3",
+  "theme_color": "#bfe4f3",
+  "icons": [
+    {
+      "src": "icons/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
