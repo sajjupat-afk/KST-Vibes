@@ -9,9 +9,9 @@
   "theme_color": "#bfe4f3",
   "icons": [
     {
-      "src": "icons/app-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "assets/mahant-swami-maharaj.jpg",
+      "sizes": "736x1388",
+      "type": "image/jpeg", 
       "purpose": "any"
     }
   ]

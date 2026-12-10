@@ -3,12 +3,14 @@ const STORAGE = {
 	members: 'bal-sabha.members.v1',
 	attendance: 'bal-sabha.attendance.v1',
 	reports: 'bal-sabha.reports.v1',
-	session: 'bal-sabha.session.v1'
+	session: 'bal-sabha.session.v1',
+	sheetSyncUrl: 'bal-sabha.sheet-sync-url.v1',
+	sheetSyncSecret: 'bal-sabha.sheet-sync-secret.v1'
 };
 const GROUPS = ['Bal 0', 'Bal 1', 'Bal 2A', 'Bal 2B', 'Bal 3'];
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-let state = { members: [], attendance: {}, reports: {}, selectedGroup: 'All', attendanceGroup: GROUPS[0], authMode: 'login', statuses: {} };
+let state = { members: [], attendance: {}, reports: {}, selectedGroup: 'All', attendanceGroup: GROUPS[0], authMode: 'login', statuses: {}, pendingRemoveId: '', pendingEditId: '' };
 let toastTimer;
 
 function read(key, fallback) {
@@ -28,16 +30,34 @@ function canonicalGroup(value) {
 	if (text === '3') return 'Bal 3';
 	return '';
 }
-function gradeValue(value) { return String(value ?? '').trim().toUpperCase().replace(/^GRADE\s*/, '').replace(/\s+/g, ''); }
+function gradeValue(value) { return String(value ?? '').trim().toUpperCase().replace(/^GRADE\s*/, '').replace(/\s+/g, '').replace(/\.0$/, '').replace(/TH$/, 'TH'); }
+function advanceGrade(member) {
+	if (member.gradeAdvancedFor2027) return member;
+	const grade = gradeValue(member.grade);
+	const nextGrade = {
+		'PREK': 'KG', 'PRE-K': 'KG', 'PRE-KINDERGARTEN': 'KG',
+		'KG': '1', 'K': '1', 'KINDERGARTEN': '1',
+		'1': '2', '1ST': '2', '1STGRADE': '2',
+		'2': '3', '2ND': '3', '2NDGRADE': '3',
+		'3': '4', '3RD': '4', '3RDGRADE': '4',
+		'4': '5', '4TH': '5', '4THGRADE': '5',
+		'5': '6', '5TH': '6', '5THGRADE': '6',
+		'6': '7', '6TH': '7', '6THGRADE': '7',
+		'7': '8', '7TH': '8', '7THGRADE': '8',
+		'8': '9', '8TH': '9', '8GRADE': '9'
+	}[grade];
+	return nextGrade ? { ...member, grade: nextGrade, gradeAdvancedFor2027: true } : { ...member, gradeAdvancedFor2027: true };
+}
 function classifyMember(member) {
 	const source = canonicalGroup(member.sourceGroup || member.group);
+	if (member.sabhaOverride && GROUPS.includes(member.group)) return { ...member, group: member.group };
 	const grade = gradeValue(member.grade);
-	if (['8', '8TH', '8GRADE'].includes(grade)) return null;
-	if (['PREK', 'PRE-K', 'PREKINDERGARTEN'].includes(grade)) return { ...member, group: 'Bal 0' };
-	if (['KG', 'K', 'KINDERGARTEN', '1', '1ST', '1STGRADE'].includes(grade)) return { ...member, group: 'Bal 1' };
-	if (['2', '2ND', '2NDGRADE', '3', '3RD', '3RDGRADE'].includes(grade)) return { ...member, group: 'Bal 2A' };
-	if (['4', '4TH', '4THGRADE', '5', '5TH', '5THGRADE'].includes(grade)) return { ...member, group: 'Bal 2B' };
-	if (['6', '6TH', '6THGRADE', '7', '7TH', '7THGRADE'].includes(grade)) return { ...member, group: 'Bal 3' };
+	if (['9', '9TH', '9GRADE'].includes(grade)) return null;
+	if (['PREK', 'PRE-K', 'PREKINDERGARTEN', 'KG', 'K', 'KINDERGARTEN'].includes(grade)) return { ...member, group: 'Bal 0' };
+	if (['1', '1ST', '1STGRADE', '2', '2ND', '2NDGRADE'].includes(grade)) return { ...member, group: 'Bal 1' };
+	if (['3', '3RD', '3RDGRADE', '4', '4TH', '4THGRADE'].includes(grade)) return { ...member, group: 'Bal 2A' };
+	if (['5', '5TH', '5THGRADE', '6', '6TH', '6THGRADE'].includes(grade)) return { ...member, group: 'Bal 2B' };
+	if (['7', '7TH', '7THGRADE', '8', '8TH', '8GRADE'].includes(grade)) return { ...member, group: 'Bal 3' };
 	if (!GROUPS.includes(source)) return null;
 	return { ...member, group: source };
 }
@@ -164,7 +184,7 @@ function displayApp(username) {
 	$('#account-name').textContent = username;
 	$('#account-avatar').textContent = username.trim().charAt(0).toUpperCase();
 	$('#welcome-name').textContent = username;
-	state.members = read(STORAGE.members, []).map(member => classifyMember({ ...member, name: capitalizeName(member.name) })).filter(Boolean);
+	state.members = read(STORAGE.members, []).map(member => advanceGrade(member)).map(member => classifyMember({ ...member, name: capitalizeName(member.name) })).filter(Boolean);
 	state.attendance = read(STORAGE.attendance, {});
 	state.reports = read(STORAGE.reports, {});
 	write(STORAGE.members, state.members);
@@ -224,9 +244,22 @@ function setView(view) {
 	if (view === 'reports') renderReports();
 	window.scrollTo({ top: 0, behavior: 'smooth' });
 }
-function renderAll() {
+function updateTodayLabel() {
 	const now = new Date();
 	$('#today-label').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(now).toUpperCase();
+}
+function scheduleDailyDateUpdate() {
+	updateTodayLabel();
+	const now = new Date();
+	const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+	window.setTimeout(() => {
+		updateTodayLabel();
+		scheduleDailyDateUpdate();
+	}, nextMidnight.getTime() - now.getTime() + 1000);
+}
+function renderAll() {
+	const now = new Date();
+	updateTodayLabel();
 	$('#attendance-date').value = mostRecentSunday();
 	$('#attendance-date').max = mostRecentSunday(now);
 	const reportMonth = $('#report-month');
@@ -250,7 +283,7 @@ function renderOverview() {
 	const thisMonthReady = readyMonth === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 	$('#metric-report').textContent = thisMonthReady ? 'Ready' : 'In progress';
 	$('#metric-report-detail').textContent = thisMonthReady ? 'Latest monthly report generated' : 'Generated after the last Sunday';
-	$('#sabha-overview-list').innerHTML = GROUPS.map((group, index) => `<div class="sabha-overview-row" role="button" tabindex="0" data-group="${group}"><span class="sabha-index">0${index + 1}</span><span class="sabha-row-name">${group}</span><span class="sabha-row-count">${groupMembers(group).length} balaks</span><span class="sabha-row-arrow">→</span></div>`).join('');
+	$('#sabha-overview-list').innerHTML = GROUPS.map(group => `<div class="sabha-overview-row" role="button" tabindex="0" data-group="${group}"><span class="sabha-row-name">${group}</span><span class="sabha-row-count">${groupMembers(group).length} balaks</span><span class="sabha-row-arrow">→</span></div>`).join('');
 	$$('.sabha-overview-row').forEach(row => {
 		const openGroup = () => { state.selectedGroup = row.dataset.group; renderSabhaTabs(); setView('balaks'); };
 		row.addEventListener('click', openGroup);
@@ -270,7 +303,9 @@ function renderRoster() {
 		$('#roster-content').innerHTML = `<div class="empty-state"><strong>${state.members.length ? 'No balaks in this view.' : 'Your five lists start here.'}</strong>${state.members.length ? 'Try another Bal Sabha or search.' : 'Import a CSV roster or add a balak to begin.'}</div>`;
 		return;
 	}
-	$('#roster-content').innerHTML = `<table class="roster-table"><thead><tr><th>Full name</th><th>BKMS ID</th><th>Bal Sabha</th><th>Grade</th><th>All-time</th><th>2026</th><th>2027</th></tr></thead><tbody>${members.map(member => `<tr><td>${escapeHtml(member.name)}</td><td class="bkms-id-cell">${escapeHtml(member.externalId || '—')}</td><td>${escapeHtml(member.group)}</td><td>${escapeHtml(member.grade || '—')}</td><td class="percent-cell">${formatPercent(member.allTimePercent)}</td><td class="percent-cell">${formatPercent(member.percent2026)}</td><td class="percent-cell">${formatPercent(memberAnnualRate(member, 2027))}</td></tr>`).join('')}</tbody></table>`;
+	$('#roster-content').innerHTML = `<table class="roster-table"><thead><tr><th>Full name</th><th>BKMS ID</th><th>Bal Sabha</th><th>Grade</th><th>All-time</th><th>2026</th><th>2027</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>${members.map(member => `<tr><td>${escapeHtml(member.name)}</td><td class="bkms-id-cell">${escapeHtml(member.externalId || '—')}</td><td>${escapeHtml(member.group)}</td><td>${escapeHtml(member.grade || '—')}</td><td class="percent-cell">${formatPercent(member.allTimePercent)}</td><td class="percent-cell">${formatPercent(member.percent2026)}</td><td class="percent-cell">${formatPercent(memberAnnualRate(member, 2027))}</td><td class="roster-action-cell"><button class="icon-button edit-balak-button" type="button" data-edit-id="${member.id}" aria-label="Change Sabha for ${escapeHtml(member.name)}" title="Change Sabha">Edit</button><button class="icon-button remove-balak-button" type="button" data-remove-id="${member.id}" aria-label="Remove ${escapeHtml(member.name)}" title="Remove balak">×</button></td></tr>`).join('')}</tbody></table>`;
+	$$('[data-remove-id]').forEach(button => button.addEventListener('click', () => openRemoveDialog(button.dataset.removeId)));
+	$$('[data-edit-id]').forEach(button => button.addEventListener('click', () => openEditDialog(button.dataset.editId)));
 }
 function sortedGroupsForAttendance() {
 	const term = $('#attendance-search').value.trim().toLowerCase();
@@ -311,6 +346,34 @@ function renderAttendance() {
 		renderAttendance();
 	}));
 }
+async function syncToGoogleSheets(date) {
+	const url = localStorage.getItem(STORAGE.sheetSyncUrl)?.trim();
+	if (!url) return;
+	const secret = localStorage.getItem(STORAGE.sheetSyncSecret)?.trim() || '';
+	const entries = state.members.map(member => ({
+		name: member.name,
+		externalId: member.externalId || '',
+		group: member.group,
+		status: state.statuses[member.id]
+	}));
+	$('#save-feedback').textContent = 'Syncing to Google Sheets...';
+	try {
+		const response = await fetch(url, {
+			method: 'POST',
+			mode: 'cors',
+			headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+			body: JSON.stringify({ secret, date, entries })
+		});
+		const result = await response.json();
+		if (!response.ok || !result.success) throw new Error(result.message || 'Google Sheets sync failed.');
+		$('#save-feedback').textContent = `${result.message} Google Sheets updated.`;
+		showToast('Google Sheets updated.');
+	} catch (error) {
+		$('#save-feedback').textContent = `Saved locally. Sheets sync failed: ${error.message}`;
+		showToast('Saved locally, but Google Sheets sync failed.');
+	}
+}
+
 function saveAttendance() {
 	const date = currentAttendanceDate();
 	if (!date || new Date(`${date}T12:00:00`).getDay() !== 0) { showToast('Attendance can only be recorded on Sundays.'); return; }
@@ -321,6 +384,7 @@ function saveAttendance() {
 	renderAll();
 	maybeCreateReports();
 	showToast('Sunday attendance saved.');
+	syncToGoogleSheets(date);
 }
 
 function renderReports() {
@@ -439,6 +503,57 @@ async function importSheetCSVs(event) {
 		$('#import-message').textContent = message.textContent;
 	} catch (error) { message.textContent = error.message; message.classList.add('is-error'); }
 }
+function openEditDialog(memberId) {
+	const member = state.members.find(current => current.id === memberId);
+	if (!member) return;
+	state.pendingEditId = memberId;
+	$('#edit-balak-copy').textContent = `Choose the Bal Sabha for ${member.name}.`;
+	$('#edit-balak-group').value = member.group;
+	$('#edit-balak-dialog').showModal();
+}
+
+function saveMemberSabha(event) {
+	event.preventDefault();
+	const member = state.members.find(current => current.id === state.pendingEditId);
+	if (!member) return;
+	const group = $('#edit-balak-group').value;
+	member.group = group;
+	member.sourceGroup = group;
+	member.sabhaOverride = true;
+	write(STORAGE.members, state.members);
+	state.pendingEditId = '';
+	$('#edit-balak-dialog').close();
+	renderAll();
+	showToast(`${member.name} moved to ${group}.`);
+}
+
+function openRemoveDialog(memberId) {
+	const member = state.members.find(current => current.id === memberId);
+	if (!member) return;
+	state.pendingRemoveId = memberId;
+	$('#remove-balak-copy').textContent = `Remove ${member.name} from the local roster and attendance records?`;
+	$('#remove-balak-dialog').showModal();
+}
+
+function removeMember(event) {
+	event.preventDefault();
+	const member = state.members.find(current => current.id === state.pendingRemoveId);
+	if (!member) return;
+	state.members = state.members.filter(current => current.id !== member.id);
+	for (const date of Object.keys(state.attendance)) {
+		delete state.attendance[date][member.id];
+		if (!Object.keys(state.attendance[date]).length) delete state.attendance[date];
+	}
+	delete state.statuses[member.id];
+	write(STORAGE.members, state.members);
+	write(STORAGE.attendance, state.attendance);
+	state.pendingRemoveId = '';
+	$('#remove-balak-dialog').close();
+	renderAll();
+	maybeCreateReports();
+	showToast(`${member.name} removed from the roster.`);
+}
+
 function addMember(event) {
 	event.preventDefault();
 	const member = {
@@ -477,6 +592,20 @@ function bindEvents() {
 	$('#attendance-date').addEventListener('change', () => { state.statuses = { ...(state.attendance[currentAttendanceDate()] ?? {}) }; renderAttendance(); });
 	$('#attendance-search').addEventListener('input', renderAttendance);
 	$('#save-attendance').addEventListener('click', saveAttendance);
+	$('#sheet-sync-settings').addEventListener('click', () => {
+		$('#sheet-sync-url').value = localStorage.getItem(STORAGE.sheetSyncUrl) || '';
+		$('#sheet-sync-secret').value = localStorage.getItem(STORAGE.sheetSyncSecret) || '';
+		$('#sheet-sync-dialog').showModal();
+	});
+	$('#sheet-sync-form').addEventListener('submit', event => {
+		event.preventDefault();
+		localStorage.setItem(STORAGE.sheetSyncUrl, $('#sheet-sync-url').value.trim());
+		if ($('#sheet-sync-secret').value) localStorage.setItem(STORAGE.sheetSyncSecret, $('#sheet-sync-secret').value);
+		else localStorage.removeItem(STORAGE.sheetSyncSecret);
+		$('#sheet-sync-dialog').close();
+		showToast('Google Sheets sync settings saved.');
+	});
+	$('#sheet-sync-dialog .close-dialog').addEventListener('click', () => $('#sheet-sync-dialog').close());
 	$('#mark-all-absent').addEventListener('click', () => { groupMembers(state.attendanceGroup).forEach(member => { state.statuses[member.id] = 'absent'; }); renderAttendance(); });
 	$('#export-week-button').addEventListener('click', exportWeek);
 	$('#roster-search').addEventListener('input', renderRoster);
@@ -488,11 +617,25 @@ function bindEvents() {
 	$('#add-balak-button').addEventListener('click', () => $('#add-dialog').showModal());
 	$('#add-dialog .close-dialog').addEventListener('click', () => $('#add-dialog').close());
 	$('#add-balak-form').addEventListener('submit', addMember);
+	$('#remove-balak-form').addEventListener('submit', removeMember);
+	$('#edit-balak-form').addEventListener('submit', saveMemberSabha);
+	$$('#edit-balak-dialog .close-dialog').forEach(button => button.addEventListener('click', () => {
+		state.pendingEditId = '';
+		$('#edit-balak-dialog').close();
+	}));
+	$$('#remove-balak-dialog .close-dialog').forEach(button => button.addEventListener('click', () => {
+		state.pendingRemoveId = '';
+		$('#remove-balak-dialog').close();
+	}));
 	$('#report-month').addEventListener('change', renderReports);
 	$('#generate-report').addEventListener('click', generateSelectedReport);
 }
 
 bindEvents();
+scheduleDailyDateUpdate();
+document.addEventListener('visibilitychange', () => {
+	if (!document.hidden) updateTodayLabel();
+});
 if (sessionStorage.getItem(STORAGE.session)) displayApp(sessionStorage.getItem(STORAGE.session));
 else displayLogin();
 

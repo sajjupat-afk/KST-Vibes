@@ -1,9 +1,9 @@
-const CACHE_NAME = 'bal-sabha-app-shell-v1';
+const CACHE_NAME = 'bal-sabha-app-shell-v14';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css',
-  './main.js',
+  './styles.css?v=editbutton1',
+  './main.js?v=sabhaedit1',
   './manifest.webmanifest',
   './icons/app-icon.svg'
 ];
