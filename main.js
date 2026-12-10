@@ -3,6 +3,7 @@ const STORAGE = {
 	members: 'bal-sabha.members.v1',
 	attendance: 'bal-sabha.attendance.v1',
 	reports: 'bal-sabha.reports.v1',
+	rosterSeed: 'bal-sabha.roster-seed.v1',
 	session: 'bal-sabha.session.v1',
 	sheetSyncUrl: 'bal-sabha.sheet-sync-url.v1',
 	sheetSyncSecret: 'bal-sabha.sheet-sync-secret.v1'
@@ -191,6 +192,70 @@ function displayApp(username) {
 	renderAll();
 	maybeCreateReports();
 }
+async function syncRosterMutation(action, member, previousGroup = '') {
+	const url = localStorage.getItem(STORAGE.sheetSyncUrl)?.trim();
+	if (!url) return false;
+	const secret = localStorage.getItem(STORAGE.sheetSyncSecret)?.trim() || '';
+	try {
+		const response = await fetch(url, {
+			method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+			body: JSON.stringify({ secret, action, member, previousGroup })
+		});
+		const result = await response.json();
+		if (!response.ok || !result.success) throw new Error(result.message || 'Roster sync failed');
+		showToast(result.message || 'Roster synchronized.');
+		return true;
+	} catch (error) {
+		showToast(`Saved locally. Shared sync failed: ${error.message}`);
+		return false;
+	}
+}
+
+async function syncRosterFromSheets() {
+	const url = localStorage.getItem(STORAGE.sheetSyncUrl)?.trim();
+	if (!url) return false;
+	const secret = localStorage.getItem(STORAGE.sheetSyncSecret)?.trim() || '';
+	try {
+		const response = await fetch(url, {
+			method: 'POST', mode: 'cors', cache: 'no-store',
+			headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+			body: JSON.stringify({ secret, action: 'rosterRead', t: Date.now() })
+		});
+		const result = await response.json();
+		if (!response.ok || !result.success) throw new Error(result.message || 'Could not load shared roster');
+		if (!Array.isArray(result.members)) throw new Error('Shared roster response was invalid');
+		const existing = read(STORAGE.members, []);
+		const merged = result.members.map(shared => {
+			const match = existing.find(member => (shared.externalId && member.externalId === shared.externalId) || member.name.toLowerCase() === shared.name.toLowerCase());
+			return match ? { ...shared, id: match.id, sabhaOverride: shared.group !== shared.sourceGroup } : shared;
+		});
+		write(STORAGE.members, merged.map(member => advanceGrade(member)).map(member => classifyMember(member)).filter(Boolean));
+		return true;
+	} catch (error) {
+		console.warn(error);
+		return false;
+	}
+}
+
+async function ensureRosterSeed() {
+	const storedMembers = read(STORAGE.members, null);
+	if (Array.isArray(storedMembers) && storedMembers.length) {
+		localStorage.setItem(STORAGE.rosterSeed, 'restored-members-2026-12-10');
+	} else {
+	try {
+		const response = await fetch('./restored-members.json?v=2026-12-10', { cache: 'no-store' });
+		if (!response.ok) throw new Error(`Roster seed unavailable (${response.status})`);
+		const members = await response.json();
+		if (!Array.isArray(members) || !members.length) throw new Error('Roster seed is empty');
+		write(STORAGE.members, members);
+		localStorage.setItem(STORAGE.rosterSeed, 'restored-members-2026-12-10');
+	} catch (error) {
+		console.warn(error);
+	}
+	}
+	await syncRosterFromSheets();
+}
+
 function displayLogin() {
 	$('#app-view').hidden = true;
 	$('#login-view').hidden = false;
@@ -512,10 +577,11 @@ function openEditDialog(memberId) {
 	$('#edit-balak-dialog').showModal();
 }
 
-function saveMemberSabha(event) {
+async function saveMemberSabha(event) {
 	event.preventDefault();
 	const member = state.members.find(current => current.id === state.pendingEditId);
 	if (!member) return;
+	const previousGroup = member.group;
 	const group = $('#edit-balak-group').value;
 	member.group = group;
 	member.sourceGroup = group;
@@ -524,7 +590,7 @@ function saveMemberSabha(event) {
 	state.pendingEditId = '';
 	$('#edit-balak-dialog').close();
 	renderAll();
-	showToast(`${member.name} moved to ${group}.`);
+	await syncRosterMutation('rosterUpdate', member, previousGroup);
 }
 
 function openRemoveDialog(memberId) {
@@ -535,7 +601,7 @@ function openRemoveDialog(memberId) {
 	$('#remove-balak-dialog').showModal();
 }
 
-function removeMember(event) {
+async function removeMember(event) {
 	event.preventDefault();
 	const member = state.members.find(current => current.id === state.pendingRemoveId);
 	if (!member) return;
@@ -551,10 +617,10 @@ function removeMember(event) {
 	$('#remove-balak-dialog').close();
 	renderAll();
 	maybeCreateReports();
-	showToast(`${member.name} removed from the roster.`);
+	await syncRosterMutation('rosterRemove', member);
 }
 
-function addMember(event) {
+async function addMember(event) {
 	event.preventDefault();
 	const member = {
 		id: newId(), name: capitalizeName($('#new-name').value), group: $('#new-group').value, sourceGroup: $('#new-group').value,
@@ -566,7 +632,7 @@ function addMember(event) {
 	$('#add-dialog').close();
 	$('#add-balak-form').reset();
 	renderAll();
-	showToast(`${member.name} added to ${member.group}.`);
+	await syncRosterMutation('rosterAdd', member);
 }
 function exportWeek() {
 	const date = currentAttendanceDate();
@@ -636,8 +702,13 @@ scheduleDailyDateUpdate();
 document.addEventListener('visibilitychange', () => {
 	if (!document.hidden) updateTodayLabel();
 });
-if (sessionStorage.getItem(STORAGE.session)) displayApp(sessionStorage.getItem(STORAGE.session));
-else displayLogin();
+ensureRosterSeed().finally(() => {
+	if (sessionStorage.getItem(STORAGE.session)) displayApp(sessionStorage.getItem(STORAGE.session));
+	else displayLogin();
+	if (localStorage.getItem(STORAGE.sheetSyncUrl)?.trim()) {
+		setInterval(() => { syncRosterFromSheets().then(changed => { if (changed && sessionStorage.getItem(STORAGE.session)) displayApp(sessionStorage.getItem(STORAGE.session)); }); }, 60000);
+	}
+});
 
 if ('serviceWorker' in navigator) {
 	window.addEventListener('load', () => {
